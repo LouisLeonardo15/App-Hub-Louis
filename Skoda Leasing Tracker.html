@@ -1,0 +1,1334 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Škoda Leasing Kilometer-Tracker</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js für die interaktive Verlaufs- & Prognosegrafik -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        skoda: {
+                            dark: '#0E3A2F',      // Škoda Deep Emerald
+                            emerald: '#165B49',   // Škoda Primary Green
+                            electric: '#78FAAE',  // Škoda Electric Green Accent
+                            mint: '#E8FBF0',      // Soft Mint Tint
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #f4f7f6;
+            color: #1e293b;
+        }
+        /* Sanfte Übergänge für Karten und Buttons */
+        .card-hover {
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px -5px rgba(14, 58, 47, 0.08), 0 8px 10px -6px rgba(14, 58, 47, 0.04);
+        }
+        /* Custom Scrollbar für Tabelle */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <!-- Toast / Benachrichtigungs-Banner (statt alert) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Header / Navigation -->
+    <header class="bg-skoda-dark text-white shadow-lg sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <!-- Škoda Electric Style Badge / Icon -->
+                <div class="w-10 h-10 rounded-xl bg-skoda-electric/15 border border-skoda-electric/40 flex items-center justify-center text-skoda-electric shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 id="header-car-name" class="text-lg sm:text-xl font-bold tracking-tight text-white">Škoda Epiq</h1>
+                        <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider rounded-full bg-skoda-electric text-skoda-dark">Leasing Monitor</span>
+                    </div>
+                    <p id="header-contract-summary" class="text-xs text-emerald-200/80 mt-0.5">15.11.2026 – 15.11.2029 • 37.500 km inkl. (+ 2.500 km Kulanz)</p>
+                </div>
+            </div>
+
+            <!-- Schnellaktionen: Export / Import / Vertragsdaten-Anker -->
+            <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                <button onclick="openAndScrollToSettings()" class="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5 transition cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-skoda-electric" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    Vertrag
+                </button>
+                <button onclick="exportJSON()" title="Backup als JSON herunterladen" class="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5 transition cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    Backup
+                </button>
+                <label title="JSON Backup wiederherstellen" class="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5 transition cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    Import
+                    <input type="file" id="import-file" accept=".json" class="hidden" onchange="importJSON(event)">
+                </label>
+            </div>
+        </div>
+    </header>
+
+    <!-- Hauptbereich -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- 4 KPI Hero-Karten -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <!-- KPI 1: Aktueller Stand & Soll-Abgleich -->
+            <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 card-hover flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Aktueller Stand</span>
+                        <span id="kpi-status-badge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">Im Soll</span>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span id="kpi-current-km" class="text-3xl font-extrabold text-slate-900">450 km</span>
+                    </div>
+                    <p id="kpi-last-date" class="text-xs text-slate-500 mt-1">Stand vom 04.12.2026 (Tag 19)</p>
+                </div>
+                <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span class="text-slate-500">Soll-Stand an diesem Tag:</span>
+                    <span id="kpi-target-today" class="font-semibold text-slate-700">650 km</span>
+                </div>
+            </div>
+
+            <!-- KPI 2: Prognose Vertragsende (Aktueller Gesamtschnitt) -->
+            <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 card-hover flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Prognose (Aktueller Schnitt)</span>
+                        <span class="p-1.5 rounded-lg bg-slate-100 text-slate-600" title="Basiert auf deinem bisherigen Tagesdurchschnitt über die gesamte Laufzeit">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                            </svg>
+                        </span>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span id="kpi-forecast-avg" class="text-3xl font-extrabold text-slate-900">25.950 km</span>
+                    </div>
+                    <p id="kpi-daily-avg" class="text-xs text-slate-500 mt-1">Schnitt: 23,7 km/Tag (Soll: 34,2 km/Tag)</p>
+                </div>
+                <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span class="text-slate-500">Abweichung zu 37.500 km:</span>
+                    <span id="kpi-forecast-diff" class="font-semibold text-emerald-600">-11.550 km</span>
+                </div>
+            </div>
+
+            <!-- KPI 3: Realistische Mix-Prognose (Wenn ab heute Soll-Tempo) -->
+            <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 card-hover flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Mix-Prognose (Ab heute Soll)</span>
+                        <span class="p-1.5 rounded-lg bg-emerald-50 text-skoda-emerald" title="Bisherige km + vertragliches Soll-Tempo für die Restlaufzeit">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </span>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span id="kpi-forecast-mix" class="text-3xl font-extrabold text-slate-900">37.300 km</span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-1">Falls du ab heute exakt 12.500 km/Jahr fährst</p>
+                </div>
+                <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span class="text-slate-500">Verfügbarer Puffer inkl. Kulanz:</span>
+                    <span id="kpi-remaining-buffer" class="font-semibold text-slate-700">39.550 km</span>
+                </div>
+            </div>
+
+            <!-- KPI 4: Erwartete Mehrkilometer-Kosten -->
+            <div id="kpi-cost-card" class="bg-skoda-dark text-white rounded-2xl p-5 shadow-sm card-hover flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-emerald-200/80">Prognose Nachzahlung</span>
+                        <span id="kpi-cost-badge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-skoda-electric text-skoda-dark">0 km drüber</span>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span id="kpi-extra-cost" class="text-3xl font-extrabold text-white">0,00 €</span>
+                    </div>
+                    <p id="kpi-limit-info" class="text-xs text-emerald-200/80 mt-1">Kosten erst ab 40.000 km (inkl. 2.500 km Kulanz)</p>
+                </div>
+                <div class="mt-4 pt-3 border-t border-white/15 flex items-center justify-between text-xs">
+                    <span class="text-emerald-200/80">Satz lt. Einstellung:</span>
+                    <span id="kpi-rate-display" class="font-semibold text-skoda-electric">9,5 Cent / km</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- PROMINENTER 3-ZONEN PROGNOSE- & STAND-BALKEN -->
+        <section class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-5">
+                <div>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <h2 class="text-base font-bold text-slate-800">3-Jahres-Zielkorridor & Live-Prognose</h2>
+                        <span id="zone-status-pill" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Grüner Bereich (Im Vertrag)
+                        </span>
+                    </div>
+                    <p id="zone-subtitle" class="text-xs text-slate-500 mt-1">
+                        Dein aktueller Stand und deine erwartete Laufleistung nach 36 Monaten auf einen Blick.
+                    </p>
+                </div>
+
+                <!-- Umschalter für Prognose-Modus auf dem Balken -->
+                <div class="inline-flex rounded-xl bg-slate-100 p-1 self-start md:self-auto shrink-0">
+                    <button type="button" id="btn-mode-mix" onclick="setBarForecastMode('mix')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition cursor-pointer">
+                        Mix-Prognose (Empfohlen)
+                    </button>
+                    <button type="button" id="btn-mode-avg" onclick="setBarForecastMode('avg')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition cursor-pointer">
+                        Reiner Schnitt
+                    </button>
+                </div>
+            </div>
+
+            <!-- Visueller Balken-Container mit Raum für obere Pins und untere Grenzwerte -->
+            <div class="pt-11 pb-9 px-1 sm:px-2 select-none">
+                <div class="relative w-full">
+
+                    <!-- MARKER 1: AKTUELLER KILOMETERSTAND (Punkt + Schwebendes Label oben) -->
+                    <div id="bar-marker-actual" class="absolute -top-10 -translate-x-1/2 flex flex-col items-center z-20 transition-all duration-500" style="left: 1%;">
+                        <div class="px-2 py-0.5 rounded-md bg-slate-800 text-white text-[11px] font-bold whitespace-nowrap shadow-sm flex items-center gap-1">
+                            <span class="w-1.5 h-1.5 rounded-full bg-skoda-electric"></span>
+                            <span id="bar-label-actual">Aktuell: 450 km</span>
+                        </div>
+                        <div class="w-0.5 h-2.5 bg-slate-800"></div>
+                    </div>
+
+                    <!-- MARKER 2: PROGNOSTIZIERTER ENDSTAND (Pin + Schwebendes Label oben) -->
+                    <div id="bar-marker-forecast" class="absolute -top-10 -translate-x-1/2 flex flex-col items-center z-30 transition-all duration-500" style="left: 83%;">
+                        <div id="bar-pill-forecast" class="px-2.5 py-0.5 rounded-md bg-emerald-700 text-white text-[11px] font-bold whitespace-nowrap shadow-md flex items-center gap-1">
+                            <span id="bar-label-forecast">Prognose: 37.300 km</span>
+                        </div>
+                        <div id="bar-stem-forecast" class="w-0.5 h-2.5 bg-emerald-700"></div>
+                    </div>
+
+                    <!-- DER HAUPTBALKEN MIT DEN 3 FARBZONEN -->
+                    <div class="relative w-full h-7 rounded-xl overflow-hidden flex shadow-inner bg-slate-100 border border-slate-200/80">
+                        <!-- Zone 1: 0 bis Vertragsgrenze (37.500 km) -> Ruhiges, angenehmes Salbei-/Smaragdgrün -->
+                        <div id="zone-bar-green" class="h-full bg-emerald-400/75 transition-all duration-500 flex items-center justify-center overflow-hidden" style="width: 83.33%;">
+                            <span class="text-[11px] font-semibold text-emerald-950/80 tracking-wide truncate px-2">Vertragskontingent</span>
+                        </div>
+                        <!-- Zone 2: Vertragsgrenze bis Kulanzende (37.500 – 40.000 km) -> Ruhiges Blau -->
+                        <div id="zone-bar-blue" class="h-full bg-blue-400/85 border-l-2 border-white transition-all duration-500 flex items-center justify-center overflow-hidden" style="width: 5.56%;">
+                            <span class="text-[10px] font-bold text-blue-950 hidden sm:inline truncate px-0.5">Kulanz</span>
+                        </div>
+                        <!-- Zone 3: Über Kulanzende (> 40.000 km) -> Warmes Orange -->
+                        <div id="zone-bar-orange" class="h-full bg-orange-400/85 border-l-2 border-white transition-all duration-500 flex items-center justify-center overflow-hidden" style="width: 11.11%;">
+                            <span class="text-[11px] font-semibold text-orange-950/90 truncate px-1">+ €</span>
+                        </div>
+
+                        <!-- Fortschritts-Füllung für den tatsächlich gefahrenen Stand (subtile dunkle Schraffur/Balken bis Ist-Punkt) -->
+                        <div id="bar-actual-fill" class="absolute top-0 left-0 h-full bg-slate-900/20 border-r-2 border-slate-900 pointer-events-none transition-all duration-500" style="width: 1%;"></div>
+
+                        <!-- Leuchtender Punkt für den aktuellen Kilometerstand direkt auf dem Balken -->
+                        <div id="bar-dot-actual" class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-slate-900 border-2 border-white shadow-md z-20 pointer-events-none transition-all duration-500" style="left: 1%;"></div>
+
+                        <!-- Markanter Indikator-Pin für die Prognose direkt auf dem Balken -->
+                        <div id="bar-dot-forecast" class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-emerald-700 border-2 border-white shadow-lg z-30 pointer-events-none transition-all duration-500 flex items-center justify-center" style="left: 83%;">
+                            <span class="w-1.5 h-1.5 rounded-full bg-white"></span>
+                        </div>
+                    </div>
+
+                    <!-- UNTERE GRENZWERT-MARKIERUNGEN (0 km, 37.500 km, 40.000 km, Skalenende) -->
+                    <div class="relative w-full h-7 mt-1.5 text-[11px] text-slate-500">
+                        <!-- 0 km -->
+                        <div class="absolute left-0 top-0 flex flex-col items-start">
+                            <span class="font-medium text-slate-400">0 km</span>
+                        </div>
+
+                        <!-- Vertragsgrenze (37.500 km) -->
+                        <div id="tick-contract-limit" class="absolute top-0 -translate-x-1/2 flex flex-col items-center transition-all duration-500" style="left: 83.33%;">
+                            <div class="w-0.5 h-1.5 bg-emerald-600 mb-0.5"></div>
+                            <span id="tick-label-contract" class="font-bold text-emerald-800 whitespace-nowrap">37.500 km</span>
+                        </div>
+
+                        <!-- Kulanzende (40.000 km) -->
+                        <div id="tick-tolerance-limit" class="absolute top-0 -translate-x-1/2 flex flex-col items-center transition-all duration-500" style="left: 88.89%;">
+                            <div class="w-0.5 h-1.5 bg-blue-600 mb-0.5"></div>
+                            <span id="tick-label-tolerance" class="font-bold text-blue-700 whitespace-nowrap">40.000 km</span>
+                        </div>
+
+                        <!-- Rechtes Skalenende -->
+                        <div class="absolute right-0 top-0 flex flex-col items-end">
+                            <span id="tick-label-max" class="font-medium text-slate-400">45.000 km</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kompakte Legende & Zeitfortschritt darunter -->
+            <div class="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                    <span class="inline-flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-sm bg-emerald-400/75 inline-block"></span>
+                        <span>Bis <strong id="legend-contract-km">37.500 km</strong>: Inklusive</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-sm bg-blue-400/85 inline-block"></span>
+                        <span>Bis <strong id="legend-tolerance-km">40.000 km</strong>: Kulanzpuffer</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-sm bg-orange-400/85 inline-block"></span>
+                        <span>Über <strong id="legend-orange-km">40.000 km</strong>: <span id="legend-rate">9,5 ct/km</span></span>
+                    </span>
+                </div>
+                <div class="text-slate-500 font-medium shrink-0">
+                    Laufzeit: <span id="progress-time-label" class="font-bold text-slate-800">19 von 1.096 Tagen (1,7 %)</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Haupt-Grid: Links Eingabe & Historie, Rechts Chart & Erklärung -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+            <!-- Linke Spalte (5 Spalten): Neuen Stand eintragen + Historie -->
+            <div class="lg:col-span-5 space-y-6">
+                <!-- Eingabeformular -->
+                <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200">
+                    <h2 class="text-base font-bold text-slate-800 mb-1 flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-skoda-emerald" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                        </svg>
+                        Neuen Kilometerstand eintragen
+                    </h2>
+                    <p class="text-xs text-slate-500 mb-4">Gib deinen aktuellen Tachostand ein, um die Prognose live zu aktualisieren.</p>
+
+                    <form id="entry-form" onsubmit="addEntry(event)" class="space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label for="entry-date" class="block text-xs font-semibold text-slate-700 mb-1">Datum</label>
+                                <input type="date" id="entry-date" required class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                            </div>
+                            <div>
+                                <label for="entry-km" class="block text-xs font-semibold text-slate-700 mb-1">Kilometerstand (km)</label>
+                                <input type="number" id="entry-km" min="0" step="1" placeholder="z. B. 600" required class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                            </div>
+                        </div>
+                        <div>
+                            <label for="entry-note" class="block text-xs font-semibold text-slate-700 mb-1">Notiz (optional)</label>
+                            <input type="text" id="entry-note" placeholder="z. B. Wochenendtrip, Winterreifen..." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                        </div>
+                        <button type="submit" class="w-full py-3 px-4 rounded-xl bg-skoda-dark hover:bg-skoda-emerald text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer">
+                            <span>Stand speichern & Prognose berechnen</span>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-skoda-electric" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                            </svg>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Historie / Tabelle -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-800">Erfasste Kilometerstände</h2>
+                            <p id="entries-count" class="text-xs text-slate-500 mt-0.5">2 Einträge gespeichert</p>
+                        </div>
+                        <button onclick="exportCSV()" class="text-xs font-medium text-skoda-emerald hover:underline flex items-center gap-1 cursor-pointer">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            CSV
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto max-h-[380px]">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                    <th class="py-3 px-4">Datum</th>
+                                    <th class="py-3 px-4">Stand</th>
+                                    <th class="py-3 px-4">Etappe</th>
+                                    <th class="py-3 px-4 text-right">Aktion</th>
+                                </tr>
+                            </thead>
+                            <tbody id="entries-table-body" class="divide-y divide-slate-100 text-sm">
+                                <!-- Wird dynamisch gefüllt -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Rechte Spalte (7 Spalten): Chart & Prognose-Erklärung -->
+            <div class="lg:col-span-7 space-y-6">
+                <!-- Interaktives Verlaufs-Diagramm -->
+                <div class="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-slate-200">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                        <div>
+                            <h2 class="text-base font-bold text-slate-800">Kilometer-Verlauf & 3-Jahres-Prognose</h2>
+                            <p class="text-xs text-slate-500">Vergleich zwischen Soll-Linie, Kulanzgrenze und deinen Hochrechnungen</p>
+                        </div>
+                        <div class="flex items-center gap-2 text-xs">
+                            <span class="inline-flex items-center gap-1 text-slate-600">
+                                <span class="w-2.5 h-2.5 rounded-full bg-skoda-dark"></span> Ist
+                            </span>
+                            <span class="inline-flex items-center gap-1 text-slate-600">
+                                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Schnitt
+                            </span>
+                            <span class="inline-flex items-center gap-1 text-slate-600">
+                                <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Kulanz
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="relative w-full h-[320px] sm:h-[360px]">
+                        <canvas id="mileageChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Erklärungsbox zur Berechnungslogik & Škoda Leasing -->
+                <div class="bg-skoda-mint/60 rounded-2xl p-5 border border-emerald-200/80 space-y-3">
+                    <h3 class="text-sm font-bold text-skoda-dark flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-skoda-emerald shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        So funktioniert deine intelligente Prognose & Kostenberechnung
+                    </h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-slate-700 leading-relaxed">
+                        <div class="bg-white/80 p-3.5 rounded-xl border border-emerald-100">
+                            <strong class="text-skoda-dark block mb-1">1. Warum kein „Ausreißer-Schock“?</strong>
+                            Statt einen einzelnen Monat mit vielen Kilometern blind mit 36 zu multiplizieren, nutzt die <strong>Schnitt-Prognose</strong> deinen kumulierten Tagesdurchschnitt seit Vertragsbeginn. Einzelne Urlaubsfahrten glätten sich mit jedem weiteren Monat automatisch heraus.
+                        </div>
+                        <div class="bg-white/80 p-3.5 rounded-xl border border-emerald-100">
+                            <strong class="text-skoda-dark block mb-1">2. Mix-Prognose & Kulanzpuffer</strong>
+                            Die <strong>Mix-Prognose</strong> zeigt dir, wo du landest, wenn du ab heute exakt im Soll-Tempo (<span id="info-daily-target">34,2</span> km/Tag) fährst. Nachzahlungen fallen erst an, wenn du am Vertragsende über <strong id="info-total-limit">40.000 km</strong> (Inklusiv-km + Kulanz) liegst.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- EINKLAPPBARE VERTRAGSDATEN GANZ UNTEN (Dezent & aufgeräumt) -->
+        <section id="settings-section" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <button type="button" onclick="toggleSettingsPanel()" class="w-full px-5 sm:px-6 py-4 flex items-center justify-between text-left hover:bg-slate-50/80 transition cursor-pointer">
+                <div class="flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-800">Leasing-Vertragsdaten & Konditionen</h2>
+                        <p id="settings-collapsed-summary" class="text-xs text-slate-500 mt-0.5">
+                            36 Monate • 12.500 km/Jahr (37.500 km) • 2.500 km Kulanz • 9,5 Cent/km
+                        </p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 text-xs font-semibold text-skoda-emerald">
+                    <span id="settings-toggle-text">Anpassen</span>
+                    <svg id="settings-chevron" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                    </svg>
+                </div>
+            </button>
+
+            <div id="settings-panel" class="hidden border-t border-slate-100 p-5 sm:p-6 bg-slate-50/40">
+                <form id="settings-form" onsubmit="saveSettings(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Fahrzeugmodell</label>
+                        <input type="text" id="set-carName" required class="w-full px-3 py-2 text-sm rounded-xl bg-white border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Vertragsbeginn (Übernahme)</label>
+                        <input type="date" id="set-startDate" required class="w-full px-3 py-2 text-sm rounded-xl bg-white border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Laufzeit (Monate)</label>
+                        <input type="number" id="set-months" min="6" max="72" required class="w-full px-3 py-2 text-sm rounded-xl bg-white border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Freikilometer pro Jahr (km)</label>
+                        <input type="number" id="set-annualKm" min="1000" step="500" required class="w-full px-3 py-2 text-sm rounded-xl bg-white border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                            Kulanzpuffer / Freigrenze (km)
+                        </label>
+                        <input type="number" id="set-toleranceKm" min="0" step="100" required class="w-full px-3 py-2 text-sm rounded-xl bg-white border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                        <p class="text-[11px] text-slate-400 mt-1">Standard bei Škoda/VW Leasing: 2.500 km</p>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">
+                            Kosten pro Mehrkilometer (Cent/km)
+                        </label>
+                        <input type="number" id="set-costPerKmCent" min="0" step="0.1" required class="w-full px-3 py-2 text-sm rounded-xl bg-white border border-slate-300 focus:ring-2 focus:ring-skoda-emerald focus:border-skoda-emerald outline-none">
+                        <p class="text-[11px] text-slate-400 mt-1">Richtwert Škoda E-Auto: ca. 8–12 Cent/km (lt. Vertrag)</p>
+                    </div>
+
+                    <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/70 mt-2">
+                        <button type="button" onclick="resetToDefaults()" class="text-xs text-rose-600 hover:text-rose-700 font-medium px-3 py-2 rounded-lg hover:bg-rose-50 transition cursor-pointer">
+                            Auf Standardwerte zurücksetzen
+                        </button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-skoda-dark hover:bg-skoda-emerald text-white text-sm font-semibold shadow-sm transition cursor-pointer">
+                            Vertragsdaten speichern
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 text-center text-xs text-slate-400">
+        Alle Daten werden ausschließlich lokal in deinem Browser (<code class="text-slate-500">localStorage</code>) gespeichert. Nutze „Backup“ oben rechts, um deine Daten zu sichern oder auf ein anderes Gerät zu übertragen.
+    </footer>
+
+    <script>
+        // ==========================================
+        // 1. STANDARDWERTE & ZUSTANDSVERWALTUNG
+        // ==========================================
+        const STORAGE_KEY_SETTINGS = 'skoda_leasing_settings_v1';
+        const STORAGE_KEY_ENTRIES = 'skoda_leasing_entries_v1';
+
+        const DEFAULT_SETTINGS = {
+            carName: 'Škoda Epiq',
+            startDate: '2026-11-15',
+            months: 36,
+            annualKm: 12500,
+            toleranceKm: 2500,     // Typische Kulanzgrenze bei VW/Škoda Leasing
+            costPerKmCent: 9.5     // Realistischer Richtwert für Škoda E-Auto Mehrkilometer
+        };
+
+        // Start-Beispieldaten (Übernahme am 15.11.2026 + dein aktueller Stand vom 04.12.2026)
+        const DEFAULT_ENTRIES = [
+            { id: 'init-1', date: '2026-11-15', km: 0, note: 'Fahrzeugübernahme' },
+            { id: 'init-2', date: '2026-12-04', km: 450, note: 'Aktueller Stand' }
+        ];
+
+        let settings = loadSettings();
+        let entries = loadEntries();
+        let mileageChart = null;
+        let barForecastMode = 'mix'; // 'mix' (empfohlen, stabil) oder 'avg' (reiner Gesamtschnitt)
+
+        function loadSettings() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
+                return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : { ...DEFAULT_SETTINGS };
+            } catch (e) {
+                return { ...DEFAULT_SETTINGS };
+            }
+        }
+
+        function loadEntries() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_ENTRIES);
+                const parsed = raw ? JSON.parse(raw) : [...DEFAULT_ENTRIES];
+                return sortEntries(parsed);
+            } catch (e) {
+                return sortEntries([...DEFAULT_ENTRIES]);
+            }
+        }
+
+        function saveToStorage() {
+            localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+            localStorage.setItem(STORAGE_KEY_ENTRIES, JSON.stringify(entries));
+        }
+
+        function sortEntries(list) {
+            return list.sort((a, b) => {
+                if (a.date !== b.date) return a.date.localeCompare(b.date);
+                return a.km - b.km;
+            });
+        }
+
+        // ==========================================
+        // 2. DATUMS- & FORMATIERUNGS-HELFER
+        // ==========================================
+        function parseDateLocal(isoStr) {
+            const [y, m, d] = isoStr.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function toISODate(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function formatDateDE(isoStr) {
+            if (!isoStr) return '-';
+            const [y, m, d] = isoStr.split('-');
+            return `${d}.${m}.${y}`;
+        }
+
+        function formatDateShortDE(dateObj) {
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const y = String(dateObj.getFullYear()).slice(-2);
+            return `${m}/${y}`;
+        }
+
+        function addMonths(isoStr, monthsToAdd) {
+            const d = parseDateLocal(isoStr);
+            const targetMonth = d.getMonth() + Number(monthsToAdd);
+            const result = new Date(d.getFullYear(), targetMonth, d.getDate());
+            return result;
+        }
+
+        function daysBetween(dateA, dateB) {
+            const msPerDay = 1000 * 60 * 60 * 24;
+            const utcA = Date.UTC(dateA.getFullYear(), dateA.getMonth(), dateA.getDate());
+            const utcB = Date.UTC(dateB.getFullYear(), dateB.getMonth(), dateB.getDate());
+            return Math.round((utcB - utcA) / msPerDay);
+        }
+
+        function formatNumber(num, decimals = 0) {
+            return Number(num).toLocaleString('de-DE', {
+                minimumFractionDigits: decimals,
+                maximumFractionDigits: decimals
+            });
+        }
+
+        function formatCurrency(eur) {
+            return Number(eur).toLocaleString('de-DE', {
+                style: 'currency',
+                currency: 'EUR'
+            });
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColor = type === 'error' ? 'bg-rose-600' : 'bg-skoda-dark';
+            toast.className = `${bgColor} text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 pointer-events-auto transition-all duration-300`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // ==========================================
+        // 3. KERNLOGIK: PROGNOSE & KOSTENBERECHNUNG
+        // ==========================================
+        function calculateMetrics() {
+            const startDateObj = parseDateLocal(settings.startDate);
+            const endDateObj = addMonths(settings.startDate, settings.months);
+            const totalContractDays = Math.max(1, daysBetween(startDateObj, endDateObj));
+
+            const totalContractKm = Math.round((settings.annualKm / 12) * settings.months);
+            const totalAllowedWithTolerance = totalContractKm + Number(settings.toleranceKm);
+            const targetKmPerDay = totalContractKm / totalContractDays;
+
+            const sorted = sortEntries([...entries]);
+            const startKmOffset = sorted.length > 0 ? sorted[0].km : 0;
+            const latestEntry = sorted.length > 0
+                ? sorted[sorted.length - 1]
+                : { date: settings.startDate, km: 0 };
+
+            const latestDateObj = parseDateLocal(latestEntry.date);
+            const elapsedDaysRaw = Math.max(0, daysBetween(startDateObj, latestDateObj));
+            const effectiveElapsedDays = Math.max(1, elapsedDaysRaw);
+            const remainingDays = Math.max(0, totalContractDays - elapsedDaysRaw);
+
+            const drivenSinceStart = Math.max(0, latestEntry.km - startKmOffset);
+            const targetKmAtLatestDate = startKmOffset + (targetKmPerDay * elapsedDaysRaw);
+            const diffToTargetToday = latestEntry.km - targetKmAtLatestDate;
+
+            const actualKmPerDay = drivenSinceStart / effectiveElapsedDays;
+
+            // 1. Prognose über kumulierten Gesamtschnitt
+            const forecastAvgEndKm = Math.round(startKmOffset + (actualKmPerDay * totalContractDays));
+            const forecastAvgDiffToContract = forecastAvgEndKm - (startKmOffset + totalContractKm);
+
+            // 2. Mix-Prognose: Bisheriger Verbrauch + ab heute exakt Soll-Tempo
+            const forecastMixEndKm = Math.round(latestEntry.km + (targetKmPerDay * remainingDays));
+
+            // Aktive Prognose für Balken & Kostenberechnung wählen
+            const activeForecastEndKm = barForecastMode === 'mix' ? forecastMixEndKm : forecastAvgEndKm;
+
+            // Mehrkilometer & Kosten (erst ab Überschreiten der Kulanzgrenze)
+            const maxLimitEndKm = startKmOffset + totalAllowedWithTolerance;
+            const chargeableExtraKm = Math.max(0, activeForecastEndKm - maxLimitEndKm);
+            const extraCostEur = (chargeableExtraKm * Number(settings.costPerKmCent)) / 100;
+
+            return {
+                startDateObj,
+                endDateObj,
+                totalContractDays,
+                totalContractKm,
+                totalAllowedWithTolerance,
+                maxLimitEndKm,
+                targetKmPerDay,
+                latestEntry,
+                elapsedDaysRaw,
+                remainingDays,
+                targetKmAtLatestDate,
+                diffToTargetToday,
+                actualKmPerDay,
+                forecastAvgEndKm,
+                forecastAvgDiffToContract,
+                forecastMixEndKm,
+                activeForecastEndKm,
+                chargeableExtraKm,
+                extraCostEur,
+                startKmOffset
+            };
+        }
+
+        // ==========================================
+        // 4. UI AKTUALISIERUNG
+        // ==========================================
+        function setBarForecastMode(mode) {
+            barForecastMode = mode;
+            const btnMix = document.getElementById('btn-mode-mix');
+            const btnAvg = document.getElementById('btn-mode-avg');
+
+            if (mode === 'mix') {
+                btnMix.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition cursor-pointer';
+                btnAvg.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition cursor-pointer';
+            } else {
+                btnAvg.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition cursor-pointer';
+                btnMix.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition cursor-pointer';
+            }
+            updateUI();
+        }
+
+        function updateZoneBar(m) {
+            const contractLimit = m.startKmOffset + m.totalContractKm;      // z. B. 37.500 km
+            const toleranceLimit = m.maxLimitEndKm;                         // z. B. 40.000 km
+            const actualKm = m.latestEntry.km;
+            const forecastKm = m.activeForecastEndKm;
+
+            // Dynamische Gesamtskala: Mindestens 45.000 km (damit der orange Bereich immer gut sichtbar ist)
+            const baseScaleMax = Math.round(toleranceLimit * 1.125);
+            const scaleMax = Math.max(baseScaleMax, Math.ceil((Math.max(forecastKm, actualKm) * 1.08) / 1000) * 1000);
+
+            // Prozentuale Breiten der 3 Farbzonen
+            const greenWidthPct = Math.min(100, (contractLimit / scaleMax) * 100);
+            const blueWidthPct = Math.max(0, Math.min(100 - greenWidthPct, ((toleranceLimit - contractLimit) / scaleMax) * 100));
+            const orangeWidthPct = Math.max(0, 100 - greenWidthPct - blueWidthPct);
+
+            document.getElementById('zone-bar-green').style.width = `${greenWidthPct}%`;
+            document.getElementById('zone-bar-blue').style.width = `${blueWidthPct}%`;
+            document.getElementById('zone-bar-orange').style.width = `${orangeWidthPct}%`;
+
+            // Grenz-Ticks & Labels unten
+            document.getElementById('tick-contract-limit').style.left = `${greenWidthPct}%`;
+            document.getElementById('tick-label-contract').textContent = `${formatNumber(contractLimit)} km`;
+
+            const toleranceEndPct = greenWidthPct + blueWidthPct;
+            document.getElementById('tick-tolerance-limit').style.left = `${toleranceEndPct}%`;
+            document.getElementById('tick-label-tolerance').textContent = `${formatNumber(toleranceLimit)} km`;
+            document.getElementById('tick-label-max').textContent = `${formatNumber(scaleMax)} km`;
+
+            // Legende aktualisieren
+            document.getElementById('legend-contract-km').textContent = `${formatNumber(contractLimit)} km`;
+            document.getElementById('legend-tolerance-km').textContent = `${formatNumber(toleranceLimit)} km`;
+            document.getElementById('legend-orange-km').textContent = `${formatNumber(toleranceLimit)} km`;
+            document.getElementById('legend-rate').textContent = `${formatNumber(settings.costPerKmCent, 1)} ct/km`;
+
+            // Positionen der beiden Indikatoren
+            const rawActualPct = Math.min(100, Math.max(0, (actualKm / scaleMax) * 100));
+            const rawForecastPct = Math.min(100, Math.max(0, (forecastKm / scaleMax) * 100));
+
+            const clampedActualLabelPct = Math.min(93, Math.max(7, rawActualPct));
+            const clampedForecastLabelPct = Math.min(93, Math.max(7, rawForecastPct));
+
+            // Aktueller Stand setzen
+            document.getElementById('bar-actual-fill').style.width = `${rawActualPct}%`;
+            document.getElementById('bar-dot-actual').style.left = `${rawActualPct}%`;
+            document.getElementById('bar-marker-actual').style.left = `${clampedActualLabelPct}%`;
+            document.getElementById('bar-label-actual').textContent = `Ist: ${formatNumber(actualKm)} km`;
+
+            // Prognose-Stand setzen
+            document.getElementById('bar-dot-forecast').style.left = `${rawForecastPct}%`;
+            document.getElementById('bar-marker-forecast').style.left = `${clampedForecastLabelPct}%`;
+            document.getElementById('bar-label-forecast').textContent = `Prognose: ${formatNumber(forecastKm)} km`;
+
+            // Überlappungsschutz für die beiden schwebenden Labels oben
+            const markerActualEl = document.getElementById('bar-marker-actual');
+            const markerForecastEl = document.getElementById('bar-marker-forecast');
+            if (Math.abs(clampedForecastLabelPct - clampedActualLabelPct) < 18) {
+                markerActualEl.style.transform = 'translateX(-85%)';
+                markerForecastEl.style.transform = 'translateX(-15%)';
+            } else {
+                markerActualEl.style.transform = 'translateX(-50%)';
+                markerForecastEl.style.transform = 'translateX(-50%)';
+            }
+
+            // Farben von Prognose-Pin und Status-Badge je nach Zone anpassen
+            const pill = document.getElementById('zone-status-pill');
+            const forecastPill = document.getElementById('bar-pill-forecast');
+            const forecastStem = document.getElementById('bar-stem-forecast');
+            const forecastDot = document.getElementById('bar-dot-forecast');
+            const subtitle = document.getElementById('zone-subtitle');
+
+            if (forecastKm <= contractLimit) {
+                pill.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+                pill.textContent = `Grüner Bereich • ${formatNumber(contractLimit - forecastKm)} km Restpuffer`;
+                forecastPill.className = 'px-2.5 py-0.5 rounded-md bg-emerald-700 text-white text-[11px] font-bold whitespace-nowrap shadow-md flex items-center gap-1';
+                forecastStem.className = 'w-0.5 h-2.5 bg-emerald-700';
+                forecastDot.className = 'absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-emerald-700 border-2 border-white shadow-lg z-30 pointer-events-none transition-all duration-500 flex items-center justify-center';
+                subtitle.textContent = 'Alles im grünen Bereich: Deine Prognose liegt sicher innerhalb der vereinbarten Freikilometer.';
+            } else if (forecastKm <= toleranceLimit) {
+                pill.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200';
+                pill.textContent = `Blauer Bereich • Im Kulanzpuffer (+${formatNumber(forecastKm - contractLimit)} km)`;
+                forecastPill.className = 'px-2.5 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-bold whitespace-nowrap shadow-md flex items-center gap-1';
+                forecastStem.className = 'w-0.5 h-2.5 bg-blue-600';
+                forecastDot.className = 'absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-blue-600 border-2 border-white shadow-lg z-30 pointer-events-none transition-all duration-500 flex items-center justify-center';
+                subtitle.textContent = 'Du liegst leicht über 37.500 km, aber noch komplett kostenfrei in der 2.500 km Kulanzzone.';
+            } else {
+                pill.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-orange-50 text-orange-700 border border-orange-200';
+                pill.textContent = `Oranger Bereich • +${formatNumber(m.chargeableExtraKm)} km kostenpflichtig (${formatCurrency(m.extraCostEur)})`;
+                forecastPill.className = 'px-2.5 py-0.5 rounded-md bg-orange-600 text-white text-[11px] font-bold whitespace-nowrap shadow-md flex items-center gap-1';
+                forecastStem.className = 'w-0.5 h-2.5 bg-orange-600';
+                forecastDot.className = 'absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-orange-600 border-2 border-white shadow-lg z-30 pointer-events-none transition-all duration-500 flex items-center justify-center';
+                subtitle.textContent = `Achtung: Deine Prognose überschreitet die Kulanzgrenze von ${formatNumber(toleranceLimit)} km.`;
+            }
+        }
+
+        function updateUI() {
+            const m = calculateMetrics();
+
+            // Header & eingeklappte Vertrags-Zusammenfassung unten aktualisieren
+            document.getElementById('header-car-name').textContent = settings.carName;
+            document.getElementById('header-contract-summary').textContent =
+                `${formatDateDE(settings.startDate)} – ${formatDateDE(toISODate(m.endDateObj))} • ${formatNumber(m.totalContractKm)} km inkl. (+ ${formatNumber(settings.toleranceKm)} km Kulanz)`;
+            document.getElementById('settings-collapsed-summary').textContent =
+                `${settings.months} Monate • ${formatNumber(settings.annualKm)} km/Jahr (${formatNumber(m.totalContractKm)} km) • ${formatNumber(settings.toleranceKm)} km Kulanz • ${formatNumber(settings.costPerKmCent, 1)} Cent/km`;
+
+            // KPI 1: Aktueller Stand
+            document.getElementById('kpi-current-km').textContent = `${formatNumber(m.latestEntry.km)} km`;
+            document.getElementById('kpi-last-date').textContent =
+                `Stand vom ${formatDateDE(m.latestEntry.date)} (Tag ${m.elapsedDaysRaw} von ${m.totalContractDays})`;
+            document.getElementById('kpi-target-today').textContent = `${formatNumber(Math.round(m.targetKmAtLatestDate))} km`;
+
+            const statusBadge = document.getElementById('kpi-status-badge');
+            const diffRounded = Math.round(m.diffToTargetToday);
+            if (diffRounded <= 0) {
+                statusBadge.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800';
+                statusBadge.textContent = `${formatNumber(Math.abs(diffRounded))} km unter Soll`;
+            } else if (diffRounded <= settings.toleranceKm) {
+                statusBadge.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800';
+                statusBadge.textContent = `+${formatNumber(diffRounded)} km (im Puffer)`;
+            } else {
+                statusBadge.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-100 text-rose-800';
+                statusBadge.textContent = `+${formatNumber(diffRounded)} km über Soll`;
+            }
+
+            // KPI 2: Prognose (Aktueller Schnitt)
+            document.getElementById('kpi-forecast-avg').textContent = `${formatNumber(m.forecastAvgEndKm)} km`;
+            document.getElementById('kpi-daily-avg').textContent =
+                `Schnitt: ${formatNumber(m.actualKmPerDay, 1)} km/Tag (Soll: ${formatNumber(m.targetKmPerDay, 1)} km/Tag)`;
+
+            const forecastDiffEl = document.getElementById('kpi-forecast-diff');
+            const fDiff = m.forecastAvgDiffToContract;
+            if (fDiff <= 0) {
+                forecastDiffEl.className = 'font-semibold text-emerald-600';
+                forecastDiffEl.textContent = `${formatNumber(fDiff)} km (im Budget)`;
+            } else if (fDiff <= settings.toleranceKm) {
+                forecastDiffEl.className = 'font-semibold text-amber-600';
+                forecastDiffEl.textContent = `+${formatNumber(fDiff)} km (durch Kulanz gedeckt)`;
+            } else {
+                forecastDiffEl.className = 'font-semibold text-rose-600';
+                forecastDiffEl.textContent = `+${formatNumber(fDiff)} km über Vertrag`;
+            }
+
+            // KPI 3: Mix-Prognose
+            document.getElementById('kpi-forecast-mix').textContent = `${formatNumber(m.forecastMixEndKm)} km`;
+            const remainingBudget = Math.max(0, m.maxLimitEndKm - m.latestEntry.km);
+            document.getElementById('kpi-remaining-buffer').textContent = `noch ${formatNumber(remainingBudget)} km frei`;
+
+            // KPI 4: Kosten & Nachzahlung
+            document.getElementById('kpi-extra-cost').textContent = formatCurrency(m.extraCostEur);
+            document.getElementById('kpi-limit-info').textContent =
+                `Kosten erst ab ${formatNumber(m.maxLimitEndKm)} km (${barForecastMode === 'mix' ? 'Mix-Prognose' : 'Schnitt-Prognose'})`;
+            document.getElementById('kpi-rate-display').textContent = `${formatNumber(settings.costPerKmCent, 1)} Cent / km`;
+
+            const costBadge = document.getElementById('kpi-cost-badge');
+            const costCard = document.getElementById('kpi-cost-card');
+            if (m.chargeableExtraKm === 0) {
+                costBadge.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-skoda-electric text-skoda-dark';
+                costBadge.textContent = '0 km kostenpflichtig';
+                costCard.className = 'bg-skoda-dark text-white rounded-2xl p-5 shadow-sm card-hover flex flex-col justify-between';
+            } else {
+                costBadge.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full bg-orange-500 text-white';
+                costBadge.textContent = `+${formatNumber(m.chargeableExtraKm)} km drüber`;
+                costCard.className = 'bg-slate-900 text-white rounded-2xl p-5 shadow-sm border-2 border-orange-500/70 card-hover flex flex-col justify-between';
+            }
+
+            // Zeitfortschritt Text
+            const timePct = Math.min(100, Math.max(0, (m.elapsedDaysRaw / m.totalContractDays) * 100));
+            document.getElementById('progress-time-label').textContent =
+                `${m.elapsedDaysRaw} von ${m.totalContractDays} Tagen (${formatNumber(timePct, 1)} %)`;
+
+            // 3-Zonen-Prognosebalken aktualisieren
+            updateZoneBar(m);
+
+            // Erklärungsbox Werte aktualisieren
+            document.getElementById('info-daily-target').textContent = formatNumber(m.targetKmPerDay, 1);
+            document.getElementById('info-total-limit').textContent = `${formatNumber(m.maxLimitEndKm)} km`;
+
+            // Tabelle & Chart neu zeichnen
+            renderEntriesTable();
+            renderChart(m);
+        }
+
+        // ==========================================
+        // 5. TABELLE DER KILOMETERSTÄNDE
+        // ==========================================
+        function renderEntriesTable() {
+            const tbody = document.getElementById('entries-table-body');
+            const sorted = sortEntries([...entries]);
+            document.getElementById('entries-count').textContent =
+                `${sorted.length} ${sorted.length === 1 ? 'Eintrag' : 'Einträge'} gespeichert`;
+
+            tbody.innerHTML = '';
+
+            // Neueste Einträge oben anzeigen für bessere Übersicht
+            const reversed = [...sorted].reverse();
+
+            reversed.forEach((entry) => {
+                const origIdx = sorted.findIndex(e => e.id === entry.id);
+                const prevEntry = origIdx > 0 ? sorted[origIdx - 1] : null;
+
+                let stageHtml = '<span class="text-xs text-slate-400">Startwert</span>';
+                if (prevEntry) {
+                    const deltaKm = entry.km - prevEntry.km;
+                    const deltaDays = Math.max(1, daysBetween(parseDateLocal(prevEntry.date), parseDateLocal(entry.date)));
+                    const stageAvg = deltaKm / deltaDays;
+                    stageHtml = `
+                        <div class="text-xs font-semibold text-slate-700">+${formatNumber(deltaKm)} km</div>
+                        <div class="text-[11px] text-slate-400">${deltaDays} T. • Ø ${formatNumber(stageAvg, 1)} km/T</div>
+                    `;
+                }
+
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50/80 transition';
+                tr.innerHTML = `
+                    <td class="py-3 px-4 align-top">
+                        <div class="font-medium text-slate-800 text-xs">${formatDateDE(entry.date)}</div>
+                        ${entry.note ? `<div class="text-[11px] text-slate-400 truncate max-w-[130px]" title="${entry.note}">${entry.note}</div>` : ''}
+                    </td>
+                    <td class="py-3 px-4 align-top font-bold text-slate-900 text-xs">
+                        ${formatNumber(entry.km)} km
+                    </td>
+                    <td class="py-3 px-4 align-top">
+                        ${stageHtml}
+                    </td>
+                    <td class="py-3 px-4 align-top text-right">
+                        <button onclick="deleteEntry('${entry.id}')" title="Eintrag löschen" class="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // ==========================================
+        // 6. INTERAKTIVES CHART (CHART.JS)
+        // ==========================================
+        function renderChart(m) {
+            const ctx = document.getElementById('mileageChart').getContext('2d');
+
+            const labels = [];
+            const datePoints = [];
+            for (let i = 0; i <= settings.months; i++) {
+                const d = addMonths(settings.startDate, i);
+                datePoints.push(d);
+                labels.push(formatDateShortDE(d));
+            }
+
+            // Linie 1: Ideale Soll-Linie (linear)
+            const targetLineData = datePoints.map(d => {
+                const days = Math.max(0, daysBetween(m.startDateObj, d));
+                return Math.round(m.startKmOffset + m.targetKmPerDay * days);
+            });
+
+            // Linie 2: Kulanz-Obergrenze (Soll + Kulanzpuffer)
+            const toleranceLineData = datePoints.map(d => {
+                const days = Math.max(0, daysBetween(m.startDateObj, d));
+                const progressRatio = Math.min(1, days / m.totalContractDays);
+                return Math.round(m.startKmOffset + (m.totalContractKm + Number(settings.toleranceKm)) * progressRatio);
+            });
+
+            // Linie 3: Tatsächliche Messpunkte
+            const sorted = sortEntries([...entries]);
+            const latestDateObj = parseDateLocal(m.latestEntry.date);
+
+            const actualData = datePoints.map((d, idx) => {
+                if (idx === 0) return sorted[0] ? sorted[0].km : 0;
+                if (d > latestDateObj) return null;
+
+                let matching = null;
+                for (const e of sorted) {
+                    if (parseDateLocal(e.date) <= d) {
+                        matching = e;
+                    }
+                }
+                return matching ? matching.km : null;
+            });
+
+            let lastActualIdx = 0;
+            datePoints.forEach((d, idx) => {
+                if (d <= latestDateObj) {
+                    lastActualIdx = idx;
+                    actualData[idx] = m.latestEntry.km;
+                }
+            });
+
+            // Linie 4: Prognose (Aktueller Schnitt)
+            const forecastAvgData = datePoints.map((d, idx) => {
+                if (idx < lastActualIdx) return null;
+                if (idx === lastActualIdx) return m.latestEntry.km;
+                const daysFromLatest = Math.max(0, daysBetween(latestDateObj, d));
+                return Math.round(m.latestEntry.km + m.actualKmPerDay * daysFromLatest);
+            });
+
+            // Linie 5: Mix-Prognose (Ab heute Soll-Tempo)
+            const forecastMixData = datePoints.map((d, idx) => {
+                if (idx < lastActualIdx) return null;
+                if (idx === lastActualIdx) return m.latestEntry.km;
+                const daysFromLatest = Math.max(0, daysBetween(latestDateObj, d));
+                return Math.round(m.latestEntry.km + m.targetKmPerDay * daysFromLatest);
+            });
+
+            if (mileageChart) {
+                mileageChart.destroy();
+            }
+
+            mileageChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: 'Tatsächlicher Stand',
+                            data: actualData,
+                            borderColor: '#0E3A2F',
+                            backgroundColor: '#0E3A2F',
+                            borderWidth: 3,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                            tension: 0.15,
+                            spanGaps: true
+                        },
+                        {
+                            label: 'Prognose (Aktueller Schnitt)',
+                            data: forecastAvgData,
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            borderWidth: 2.5,
+                            borderDash: [6, 4],
+                            pointRadius: 0,
+                            pointHoverRadius: 5,
+                            tension: 0.1
+                        },
+                        {
+                            label: 'Mix-Prognose (ab heute Soll)',
+                            data: forecastMixData,
+                            borderColor: '#3b82f6',
+                            borderWidth: 2,
+                            borderDash: [3, 3],
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            tension: 0.1
+                        },
+                        {
+                            label: 'Vertrags-Soll (12.500 km/J.)',
+                            data: targetLineData,
+                            borderColor: '#94a3b8',
+                            borderWidth: 1.5,
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            tension: 0
+                        },
+                        {
+                            label: 'Kulanzgrenze (Kosten-Start)',
+                            data: toleranceLineData,
+                            borderColor: '#f59e0b',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            tension: 0
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                usePointStyle: true,
+                                boxWidth: 8,
+                                font: { family: 'Inter', size: 11 }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            titleFont: { family: 'Inter', size: 12, weight: 'bold' },
+                            bodyFont: { family: 'Inter', size: 11 },
+                            padding: 10,
+                            cornerRadius: 8,
+                            callbacks: {
+                                label: function(context) {
+                                    if (context.parsed.y === null) return null;
+                                    return `${context.dataset.label}: ${formatNumber(context.parsed.y)} km`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                maxTicksLimit: 10,
+                                font: { family: 'Inter', size: 11 },
+                                color: '#64748b'
+                            }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            ticks: {
+                                font: { family: 'Inter', size: 11 },
+                                color: '#64748b',
+                                callback: function(value) {
+                                    return formatNumber(value) + ' km';
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // ==========================================
+        // 7. BENUTZERAKTIONEN (EINTRÄGE & SETTINGS)
+        // ==========================================
+        function addEntry(event) {
+            event.preventDefault();
+            const dateInput = document.getElementById('entry-date').value;
+            const kmInput = parseInt(document.getElementById('entry-km').value, 10);
+            const noteInput = document.getElementById('entry-note').value.trim();
+
+            if (!dateInput || isNaN(kmInput) || kmInput < 0) {
+                showToast('Bitte gültiges Datum und Kilometerstand eingeben.', 'error');
+                return;
+            }
+
+            // Validierung: Chronologische Konsistenz prüfen
+            const sorted = sortEntries([...entries]);
+            for (const e of sorted) {
+                if (e.date < dateInput && kmInput < e.km) {
+                    showToast(`Fehler: Am ${formatDateDE(e.date)} waren bereits ${formatNumber(e.km)} km erfasst.`, 'error');
+                    return;
+                }
+                if (e.date > dateInput && kmInput > e.km) {
+                    showToast(`Fehler: Am ${formatDateDE(e.date)} wurden nur ${formatNumber(e.km)} km erfasst.`, 'error');
+                    return;
+                }
+            }
+
+            const newEntry = {
+                id: 'entry-' + Date.now(),
+                date: dateInput,
+                km: kmInput,
+                note: noteInput
+            };
+
+            entries.push(newEntry);
+            entries = sortEntries(entries);
+            saveToStorage();
+
+            // Formular zurücksetzen
+            document.getElementById('entry-km').value = '';
+            document.getElementById('entry-note').value = '';
+
+            updateUI();
+            showToast(`Stand (${formatNumber(kmInput)} km) gespeichert!`);
+        }
+
+        function deleteEntry(id) {
+            if (entries.length <= 1) {
+                showToast('Mindestens ein Start-Eintrag muss erhalten bleiben.', 'error');
+                return;
+            }
+            entries = entries.filter(e => e.id !== id);
+            saveToStorage();
+            updateUI();
+            showToast('Eintrag gelöscht.');
+        }
+
+        function toggleSettingsPanel(forceOpen = null) {
+            const panel = document.getElementById('settings-panel');
+            const chevron = document.getElementById('settings-chevron');
+            const toggleText = document.getElementById('settings-toggle-text');
+            const shouldOpen = forceOpen !== null ? forceOpen : panel.classList.contains('hidden');
+
+            if (shouldOpen) {
+                // Aktuelle Werte ins Formular laden
+                document.getElementById('set-carName').value = settings.carName;
+                document.getElementById('set-startDate').value = settings.startDate;
+                document.getElementById('set-months').value = settings.months;
+                document.getElementById('set-annualKm').value = settings.annualKm;
+                document.getElementById('set-toleranceKm').value = settings.toleranceKm;
+                document.getElementById('set-costPerKmCent').value = settings.costPerKmCent;
+                panel.classList.remove('hidden');
+                if (chevron) chevron.classList.add('rotate-180');
+                if (toggleText) toggleText.textContent = 'Schließen';
+            } else {
+                panel.classList.add('hidden');
+                if (chevron) chevron.classList.remove('rotate-180');
+                if (toggleText) toggleText.textContent = 'Anpassen';
+            }
+        }
+
+        function openAndScrollToSettings() {
+            toggleSettingsPanel(true);
+            const section = document.getElementById('settings-section');
+            if (section) {
+                section.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+
+        function saveSettings(event) {
+            event.preventDefault();
+            settings = {
+                carName: document.getElementById('set-carName').value.trim() || 'Škoda Epiq',
+                startDate: document.getElementById('set-startDate').value,
+                months: parseInt(document.getElementById('set-months').value, 10) || 36,
+                annualKm: parseInt(document.getElementById('set-annualKm').value, 10) || 12500,
+                toleranceKm: parseInt(document.getElementById('set-toleranceKm').value, 10) || 0,
+                costPerKmCent: parseFloat(document.getElementById('set-costPerKmCent').value) || 0
+            };
+            saveToStorage();
+            toggleSettingsPanel();
+            updateUI();
+            showToast('Vertragsdaten gespeichert & Prognose aktualisiert!');
+        }
+
+        function resetToDefaults() {
+            settings = { ...DEFAULT_SETTINGS };
+            entries = sortEntries([...DEFAULT_ENTRIES]);
+            saveToStorage();
+            toggleSettingsPanel();
+            updateUI();
+            showToast('Auf Standardwerte zurückgesetzt.');
+        }
+
+        // ==========================================
+        // 8. EXPORT & IMPORT (JSON & CSV)
+        // ==========================================
+        function exportJSON() {
+            const backup = {
+                exportedAt: new Date().toISOString(),
+                settings,
+                entries
+            };
+            const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `skoda-leasing-backup-${toISODate(new Date())}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('JSON-Backup heruntergeladen.');
+        }
+
+        function importJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (data.settings && Array.isArray(data.entries)) {
+                        settings = { ...DEFAULT_SETTINGS, ...data.settings };
+                        entries = sortEntries(data.entries);
+                        saveToStorage();
+                        updateUI();
+                        showToast('Backup erfolgreich wiederhergestellt!');
+                    } else {
+                        showToast('Ungültiges Backup-Format.', 'error');
+                    }
+                } catch (err) {
+                    showToast('Fehler beim Lesen der JSON-Datei.', 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function exportCSV() {
+            const sorted = sortEntries([...entries]);
+            let csv = 'Datum;Kilometerstand;Notiz\n';
+            sorted.forEach(e => {
+                csv += `${e.date};${e.km};"${(e.note || '').replace(/"/g, '""')}"\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `skoda-kilometerstaende-${toISODate(new Date())}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('CSV-Tabelle exportiert.');
+        }
+
+        // ==========================================
+        // 9. INITIALISIERUNG BEIM LADEN DER SEITE
+        // ==========================================
+        window.onload = function() {
+            // Heutiges Datum als Standard im Eingabefeld setzen
+            document.getElementById('entry-date').value = toISODate(new Date());
+            updateUI();
+        };
+    </script>
+</body>
+</html>
